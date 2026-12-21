@@ -87,8 +87,6 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
 
         if (!this.worldObj.isRemote) {
             if (this.firstTimeThisTick) {
-                this.bookAttributes.updateFloatingBook();
-
                 if (this.currentWorldTime - this.lastItemInfoTick > ITEM_INFO_TIMEOUT) {
                     this.informItemRemoval();
                 }
@@ -99,8 +97,13 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
             if (this.researching) {
                 this.doResearchCycle();
             }
-        } else if (this.researching && this.hasCognitio()) {
-            this.doResearchEffects();
+        } else {
+            if (this.firstTimeThisTick) {
+                this.bookAttributes.updateFloatingBook();
+            }
+            if (this.researching && this.hasCognitio()) {
+                this.doResearchEffects();
+            }
         }
 
         if (this.firstTimeThisTick && this.storedResearchNote == null) {
