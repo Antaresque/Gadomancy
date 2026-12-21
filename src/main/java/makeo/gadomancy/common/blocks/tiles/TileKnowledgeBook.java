@@ -2,7 +2,6 @@ package makeo.gadomancy.common.blocks.tiles;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -39,7 +38,6 @@ import thaumcraft.common.lib.research.ResearchNoteData;
 public class TileKnowledgeBook extends SynchronizedTileEntity
         implements EntityPermNoClipItem.IItemMasterTile, IAspectContainer {
 
-    private static final Random rand = new Random();
     private static final int LOWEST_AMOUNT = 10;
     private static final int COGNITIO_TICKS = 150;
     private static final int MAX_NEEDED_KNOWLEDGE = 200;
@@ -52,7 +50,7 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
     private static final long ITEM_INFO_TIMEOUT = 16;
     private static final double MAX_PULL_SPEED = 0.5D;
 
-    private FloatingBookAttributes bookAttributes = new FloatingBookAttributes();
+    private final FloatingBookAttributes bookAttributes = new FloatingBookAttributes();
 
     // The itemstack this is connected to.
     private ItemStack storedResearchNote;
@@ -86,17 +84,16 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
     @Override
     public void updateEntity() {
         this.updateWorldTime();
-        this.bookAttributes.updateFloatingBook();
 
         if (!this.worldObj.isRemote) {
             if (this.firstTimeThisTick) {
+                this.bookAttributes.updateFloatingBook();
+
                 if (this.currentWorldTime - this.lastItemInfoTick > ITEM_INFO_TIMEOUT) {
                     this.informItemRemoval();
                 }
 
-                if (this.updateResearchStatus()) {
-                    this.markForUpdate();
-                }
+                this.updateResearchStatus();
             }
 
             if (this.researching) {
@@ -150,19 +147,19 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
         this.checkSurroundings();
 
         int chance = Math.max(0, MAX_NEEDED_KNOWLEDGE - this.surroundingKnowledge) + 100;
-        if (TileKnowledgeBook.rand.nextInt(chance) == 0) {
+        if (this.worldObj.rand.nextInt(chance) == 0) {
             this.doResearchProgress();
             this.markForUpdate();
         }
     }
 
     private void doResearchProgress() {
-        List<Aspect> aspects = new ArrayList<Aspect>(this.workResearchAspects.aspects.keySet());
+        List<Aspect> aspects = new ArrayList<>(this.workResearchAspects.aspects.keySet());
         if (aspects.isEmpty()) {
             this.finishResearch();
             return;
         }
-        Aspect a = aspects.get(TileKnowledgeBook.rand.nextInt(aspects.size()));
+        Aspect a = aspects.get(this.worldObj.rand.nextInt(aspects.size()));
         int value = this.workResearchAspects.aspects.get(a);
         value--;
         if (value <= 0) {
@@ -217,7 +214,6 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
             int drainRange = 4;
             ForgeDirection[] toTry = ForgeDirection.VALID_DIRECTIONS;
             for (ForgeDirection dir : toTry) {
-                if (dir == null) continue; // LUL should not happen...
                 if (EssentiaHandler.drainEssentia(this, Aspect.MIND, dir, drainRange)) {
                     this.ticksCognitio += COGNITIO_TICKS;
                     this.markForUpdate();
@@ -233,7 +229,7 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
             UtilsFX.doRuneEffects(Minecraft.getMinecraft().theWorld, this.xCoord, this.yCoord - 1, this.zCoord, 0);
         }
         if ((this.ticksExisted & 31) == 0) {
-            switch (TileKnowledgeBook.rand.nextInt(5)) {
+            switch (this.worldObj.rand.nextInt(5)) {
                 case 0:
                     if (!this.turnedPagesLastTick) {
                         this.worldObj.playSound(
@@ -297,18 +293,18 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
         };
     }
 
-    // Returns true, if updating/sync is required.
-    private boolean updateResearchStatus() {
+    // Calls markForUpdate() if updating/sync is required.
+    private void updateResearchStatus() {
         if (this.researching) {
             if (this.storedResearchNote != null) {
                 ResearchNoteData nd = ResearchManager.getData(this.storedResearchNote);
                 if (nd == null || nd.isComplete()) {
                     this.stopResearch();
-                    return true;
+                    this.markForUpdate();
                 }
             } else {
                 this.stopResearch();
-                return true;
+                this.markForUpdate();
             }
         } else {
             if (this.storedResearchNote != null) {
@@ -317,12 +313,11 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
                     ResearchItem ri = ResearchCategories.getResearch(nd.key);
                     if (ri != null) {
                         this.beginResearch(ri.tags);
-                        return true;
+                        this.markForUpdate();
                     }
                 }
             }
         }
-        return false;
     }
 
     private void beginResearch(AspectList researchTags) {
@@ -354,7 +349,6 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
 
     @Override
     public void informItemRemoval() {
-        this.storedResearchNote = null;
         this.stopResearch();
         this.markForUpdate();
     }
@@ -388,7 +382,7 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
                         this.xCoord + 0.5,
                         centerY + 0.5,
                         this.zCoord + 0.5).expand(8, 8, 8),
-                this::isEntityCorrectResearchNote);
+                TileKnowledgeBook::isEntityCorrectResearchNote);
 
         double xx = this.xCoord + 0.5;
         double yy = centerY + 0.5;
@@ -417,16 +411,15 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
             this.storedResearchNote = inter.copy();
             this.storedResearchNote.stackSize = 1;
 
-            EntityPermNoClipItem item = this.createNoClipEntityItem(closestEntity);
-
-            this.lastItemInfoTick = this.currentWorldTime;
-
             if (inter.stackSize <= 0) {
                 closestEntity.setDead();
             }
             closestEntity.noClip = false;
+
+            EntityPermNoClipItem item = this.createNoClipEntityItem(closestEntity);
             item.delayBeforeCanPickup = 60;
 
+            this.lastItemInfoTick = this.currentWorldTime;
             this.markForUpdate();
         } else {
             closestEntity.noClip = true;
@@ -434,12 +427,12 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
         }
     }
 
-    private boolean isEntityCorrectResearchNote(Entity e) {
+    private static boolean isEntityCorrectResearchNote(Entity e) {
         return !(e instanceof EntitySpecialItem) && e instanceof EntityItem
                 && !e.isDead
                 && ((EntityItem) e).getEntityItem() != null
                 && ((EntityItem) e).getEntityItem().getItem() instanceof ItemResearchNotes
-                && this.shouldVortexResearchNote(((EntityItem) e).getEntityItem());
+                && shouldVortexResearchNote(((EntityItem) e).getEntityItem());
     }
 
     private EntityPermNoClipItem createNoClipEntityItem(EntityItem entity) {
@@ -486,7 +479,7 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
         return Math.max(-MAX_PULL_SPEED, Math.min(MAX_PULL_SPEED, v));
     }
 
-    private boolean shouldVortexResearchNote(ItemStack stack) {
+    private static boolean shouldVortexResearchNote(ItemStack stack) {
         ResearchNoteData nd = ResearchManager.getData(stack);
         if (nd == null) return false;
         if (nd.isComplete()) return false;
@@ -589,12 +582,12 @@ public class TileKnowledgeBook extends SynchronizedTileEntity
                 this.field_145924_q = (float) Math.atan2(d1, d0);
                 this.field_145930_m += 0.1F;
 
-                if (this.field_145930_m < 0.5F || TileKnowledgeBook.rand.nextInt(40) == 0) {
+                if (this.field_145930_m < 0.5F || TileKnowledgeBook.this.worldObj.rand.nextInt(40) == 0) {
                     float f1 = this.field_145932_k;
 
                     do {
-                        this.field_145932_k += (float) (TileKnowledgeBook.rand.nextInt(4)
-                                - TileKnowledgeBook.rand.nextInt(4));
+                        this.field_145932_k += (float) (TileKnowledgeBook.this.worldObj.rand.nextInt(4)
+                                - TileKnowledgeBook.this.worldObj.rand.nextInt(4));
                     } while (f1 == this.field_145932_k);
                 }
             } else {
